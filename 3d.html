@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APV tree placement in 3D</title>
+<link rel="stylesheet" href="css/viz.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body class="page-3d">
+<header class="topbar">
+  <h1>Tree placement in 3D</h1>
+  <a class="btn" href="index.html">2D comparison</a>
+  <div class="group"><span class="lbl">Site</span><div class="seg" id="site"></div></div>
+  <div class="group"><span class="lbl">View</span><div class="seg" id="mode"></div></div>
+  <div class="group">
+    <span class="lbl">Session</span>
+    <button class="btn" id="prev" type="button" aria-label="Previous session">‹</button>
+    <select id="session"></select>
+    <button class="btn" id="next" type="button" aria-label="Next session">›</button>
+  </div>
+  <button class="btn" id="reset-view" type="button">Reset view</button>
+</header>
+<div class="layout">
+  <aside class="controls">
+    <details class="sec" data-sec="methods" open>
+      <summary>Method</summary>
+      <div class="sec-body">
+        <select id="algo"></select>
+        <div class="params" id="algo-params"></div>
+      </div>
+    </details>
+    <details class="sec" data-sec="display" open>
+      <summary>Display</summary>
+      <div class="sec-body">
+        <fieldset class="group" id="color-by-group"><span class="lbl">Color by</span><div class="seg" id="color-by"></div></fieldset>
+        <fieldset class="params" id="mode-params" title="Used in the density landscape view"></fieldset>
+        <label class="chk"><input type="checkbox" id="hulls" checked>Cluster shapes</label>
+        <label class="chk"><input type="checkbox" id="buildings" checked>Buildings</label>
+        <p class="status" id="building-status"></p>
+      </div>
+    </details>
+    <details class="sec" data-sec="zones" open>
+      <summary>Exclusion zones</summary>
+      <div class="sec-body">
+        <label class="chk"><input type="checkbox" id="zones" checked>Show exclusion zones</label>
+        <div class="params" id="zone-params"></div>
+        <p class="status tall" id="zone-status"></p>
+      </div>
+    </details>
+    <details class="sec" data-sec="final" open>
+      <summary>Final trees</summary>
+      <div class="sec-body">
+        <button class="btn" id="place-final" type="button" aria-pressed="false">Place final tree</button>
+        <div class="params" id="plan-params"></div>
+        <p class="status" id="plan-status"></p>
+      </div>
+    </details>
+    <details class="sec" data-sec="basemap">
+      <summary>Basemap</summary>
+      <div class="sec-body">
+        <select id="imagery"></select>
+        <label class="param">CARTO key<input type="password" id="carto-key" autocomplete="off"></label>
+        <p class="status" id="ground-status"></p>
+      </div>
+    </details>
+  </aside>
+  <div class="stage">
+    <div id="view3d" class="placing-target"></div>
+    <aside class="side" id="side"></aside>
+    <aside class="details hidden" id="details"></aside>
+    <div class="credit" id="credit"></div>
+  </div>
+</div>
+<div class="notice" id="notice" role="status" aria-live="polite"></div>
+<script src="data/data.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/algorithms.js"></script>
+<script src="js/spatialstats.js"></script>
+<script src="js/shared.js"></script>
+<script src="js/sites.js"></script>
+<script src="js/methods.js"></script>
+<script src="js/zones.js"></script>
+<script src="js/plan.js"></script>
+<script type="module" src="js/scene3d.js"></script>
+</body>
+</html>

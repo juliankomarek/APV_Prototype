@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APV tree placement clustering (2D)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="css/viz.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Tree placement clustering</h1>
+  <a class="btn" href="3d.html">3D view</a>
+  <div class="group"><span class="lbl">Site</span><div class="seg" id="site"></div></div>
+  <div class="group"><span class="lbl">View</span><div class="seg" id="view"></div></div>
+  <fieldset class="group" id="session-group" title="Choose One session under View to step through the sessions">
+    <span class="lbl">Session</span>
+    <button class="btn" id="prev" type="button" aria-label="Previous session">‹</button>
+    <select id="session"></select>
+    <button class="btn" id="next" type="button" aria-label="Next session">›</button>
+  </fieldset>
+</header>
+<div class="layout">
+  <aside class="controls">
+    <details class="sec" data-sec="methods" open>
+      <summary>Methods</summary>
+      <div class="sec-body">
+        <fieldset id="chips-group" title="One panel per method, used in the combined and the one session view">
+          <div class="chips" id="chips"></div>
+        </fieldset>
+        <fieldset class="sec-body" id="algo-group" title="The method used in the sessions side by side view">
+          <label class="param">Side by side<select id="algo"></select></label>
+          <div class="params" id="algo-params"></div>
+        </fieldset>
+      </div>
+    </details>
+    <details class="sec" data-sec="display" open>
+      <summary>Display</summary>
+      <div class="sec-body">
+        <div class="seg vertical" id="style"></div>
+        <div class="params" id="style-params"></div>
+        <label class="chk"><input type="checkbox" id="context" checked>Other sessions as grey context</label>
+        <label class="chk"><input type="checkbox" id="sync" checked>Sync pan and zoom</label>
+      </div>
+    </details>
+    <details class="sec" data-sec="zones" open>
+      <summary>Exclusion zones</summary>
+      <div class="sec-body">
+        <label class="chk"><input type="checkbox" id="zones" checked>Show exclusion zones</label>
+        <div class="params" id="zone-params"></div>
+        <p class="status tall" id="zone-status"></p>
+      </div>
+    </details>
+    <details class="sec" data-sec="final" open>
+      <summary>Final trees</summary>
+      <div class="sec-body">
+        <button class="btn" id="place-final" type="button" aria-pressed="false">Place final tree</button>
+        <div class="params" id="plan-params"></div>
+        <p class="status" id="plan-status"></p>
+      </div>
+    </details>
+    <details class="sec" data-sec="basemap">
+      <summary>Basemap</summary>
+      <div class="sec-body">
+        <select id="basemap"></select>
+        <label class="param">CARTO key<input type="password" id="carto-key" autocomplete="off"></label>
+      </div>
+    </details>
+    <details class="sec" data-sec="legend" open>
+      <summary>Legend</summary>
+      <div class="sec-body legend" id="legend"></div>
+    </details>
+  </aside>
+  <main id="panels"></main>
+</div>
+<div class="notice" id="notice" role="status" aria-live="polite"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="data/data.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/algorithms.js"></script>
+<script src="js/spatialstats.js"></script>
+<script src="js/shared.js"></script>
+<script src="js/sites.js"></script>
+<script src="js/methods.js"></script>
+<script src="js/zones.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
