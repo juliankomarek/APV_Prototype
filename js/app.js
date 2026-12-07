@@ -151,7 +151,6 @@ function rebuild() {
   renderAll();
   panelsEl.style.minHeight = "";
   showZoneStatus(false);
-  updatePlanStatus();
 }
 
 function syncFrom(src) {
@@ -177,6 +176,7 @@ function applyBasemap() {
 
 function showZoneStatus(rerender) {
   $("zone-status").textContent = zoneStatusText(currentSite(), state.zoneRadius);
+  updatePlanStatus();
   if (rerender) renderAll();
 }
 
@@ -298,16 +298,20 @@ function finalTreePopup(site, f) {
   return el;
 }
 
+function drawPlanArea({panel, site}) {
+  const area = planAreaImage(currentPlan);
+  if (!area) return;
+  const {canvas, x0, y0, cols, rows, res} = area;
+  const bounds = [site.toLL(x0, y0 - rows * res), site.toLL(x0 + cols * res, y0)];
+  L.imageOverlay(canvas.toDataURL(), bounds, {pane: "heat", opacity: PLAN_AREA_OPACITY, interactive: false}).addTo(panel.layer);
+}
+
 function drawFinalTrees({panel, site}) {
   currentPlan.finals.forEach((f) => {
-    const area = L.circle(site.latLng(f), {
-      radius: currentPlan.radius, color: theme.ink, weight: 1.5, dashArray: "4 4", fillColor: theme.ink, fillOpacity: 0.06, interactive: false,
-    }).addTo(panel.layer);
     const marker = L.marker(site.latLng(f), {icon: L.divIcon({className: "final-mark", html: f.name, iconSize: [22, 22]}), draggable: true, keyboard: false})
       .bindTooltip(`<b>Final tree ${f.name}</b><br>${esc(removedList(site, currentPlan, f))}`, {direction: "top", offset: [0, -11]})
       .bindPopup(finalTreePopup(site, f))
       .addTo(panel.layer);
-    marker.on("drag", () => area.setLatLng(marker.getLatLng()));
     marker.on("dragend", () => {
       const {lat, lng} = marker.getLatLng();
       placeFinalTree(site, site.fromLL(lat, lng), state.zoneRadius, f.index);
@@ -367,7 +371,6 @@ const STYLE_RENDERERS = {
       if (segs.length) L.polyline(segs, {color: theme.ink2, weight: 1, opacity: 0.8, interactive: false}).addTo(panel.layer);
     });
     drawHulls(ctx, {fillOpacity: 0, weight: 1.5, colored: false});
-    drawTrees(ctx, {radius: 3.5, fill: () => theme.ink, hollow: theme.ink});
   },
   agreement(ctx) {
     const {panel, res, site} = ctx;
@@ -397,6 +400,7 @@ function renderPanel(panel) {
   drawZones(ctx);
   if (ALGOS[panel.algo].region) drawRegion(ctx);
   drawAreas(ctx);
+  drawPlanArea(ctx);
   STYLE_RENDERERS[state.style](ctx);
   drawMarks(ctx);
   drawFinalTrees(ctx);
@@ -531,8 +535,6 @@ function styleLegendKeys(zones) {
       return [
         densityRampKey("High tree density, scaled to all sessions of the site"),
         legendKey("Contours at 20, 40, 60 and 80 %"),
-        legendKey(`${swatch("var(--ink)")}Cluster member`),
-        legendKey(`${HOLLOW_SWATCH}Noise`),
         outlineKey,
       ];
     case "agreement":
@@ -615,7 +617,7 @@ function updateToolbar() {
 }
 
 function renderAll(onlyAlgo) {
-  currentPlan = sitePlan(currentSite());
+  currentPlan = sitePlan(currentSite(), state.zoneRadius);
   panels.forEach((p) => {
     if (!onlyAlgo || p.algo === onlyAlgo) renderPanel(p);
   });
@@ -629,7 +631,7 @@ function setSession(i) {
 }
 
 const updatePlanStatus = () => {
-  $("plan-status").textContent = planSummaryText(currentSite());
+  $("plan-status").textContent = planSummaryText(currentSite(), state.zoneRadius);
 };
 
 function setPlacing(on) {

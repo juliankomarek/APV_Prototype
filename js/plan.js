@@ -1,6 +1,9 @@
 const PLAN_STORAGE = "apv.plan";
 const PLAN_R_DEFAULT = 5;
 const PLAN_R_PARAM = {label: "Area of effect", min: 1, max: 15, step: 0.5, unit: "m"};
+const PLAN_AREA_CELL = 0.25;
+const PLAN_AREA_COLOR = "#82c91e";
+const PLAN_AREA_OPACITY = 0.35;
 
 const planListeners = [];
 let planStore = readPlan();
@@ -67,11 +70,15 @@ function removeFinalTree(site, index) {
   changePlan((stored) => storedFinals(stored, site).splice(index, 1));
 }
 
-function sitePlan(site) {
+function sitePlan(site, zoneRadius) {
   const radius = planStore.radius;
   const finals = (planStore.sites[site.id] || []).map(({lat, lon}, index) => ({...site.fromLL(lat, lon), lat, lon, index, name: `F${index + 1}`}));
+  const zones = zonesFor(site, zoneRadius);
+  const reach = (x, y) => finals.reduce((most, f) => Math.max(most, radius - Math.hypot(x - f.x, y - f.y)), -Infinity);
+  const coverAt = zones ? (x, y) => Math.min(reach(x, y), zoneMarginAt(zones, x, y)) : reach;
   const removed = new Map();
   site.trees.forEach((t) => {
+    if (zones?.hits.has(t)) return;
     const nearest = finals.reduce((best, f) => {
       const d = Math.hypot(t.x - f.x, t.y - f.y);
       return d <= radius && (!best || d < best.d) ? {final: f, d} : best;
@@ -82,9 +89,33 @@ function sitePlan(site) {
     radius,
     finals,
     removed,
-    covers: (x, y) => finals.some((f) => (x - f.x) ** 2 + (y - f.y) ** 2 <= radius * radius),
+    coverAt,
+    covers: (x, y) => coverAt(x, y) > 0,
     removedBy: (f) => site.trees.filter((t) => removed.get(t)?.final === f),
   };
+}
+
+function planAreaImage(plan) {
+  if (!plan.finals.length) return null;
+  const res = PLAN_AREA_CELL;
+  const pad = plan.radius + res;
+  const b = Geometry.bbox(plan.finals);
+  const x0 = b.minX - pad;
+  const y0 = b.maxY + pad;
+  const cols = Math.ceil((b.maxX - b.minX + 2 * pad) / res);
+  const rows = Math.ceil((b.maxY - b.minY + 2 * pad) / res);
+  const canvas = Object.assign(document.createElement("canvas"), {width: cols, height: rows});
+  const c2d = canvas.getContext("2d");
+  const img = c2d.createImageData(cols, rows);
+  const [red, green, blue] = hexToRgb(PLAN_AREA_COLOR);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const alpha = Math.max(0, Math.min(1, plan.coverAt(x0 + (c + 0.5) * res, y0 - (r + 0.5) * res) / res + 0.5));
+      if (alpha > 0) img.data.set([red, green, blue, Math.round(alpha * 255)], (r * cols + c) * 4);
+    }
+  }
+  c2d.putImageData(img, 0, 0);
+  return {canvas, x0, y0, cols, rows, res};
 }
 
 function clusterSuggestion(site, cluster, pts, zoneRadius) {
@@ -118,8 +149,8 @@ function removedList(site, plan, f) {
   return `Removes ${trees.length} planted ${plural(trees.length, "tree")}: ${names}.`;
 }
 
-function planSummaryText(site) {
-  const {finals, removed, radius} = sitePlan(site);
+function planSummaryText(site, zoneRadius) {
+  const {finals, removed, radius} = sitePlan(site, zoneRadius);
   if (!finals.length) return "No final trees placed yet.";
   return `${finals.length} final ${plural(finals.length, "tree")} with a ${radius} m area of effect remove ${removed.size} of ${site.trees.length} planted trees.`;
 }
@@ -127,7 +158,8 @@ function planSummaryText(site) {
 function planLegendKeys(plan, finalCss) {
   if (!plan.finals.length) return [];
   return [
-    legendKey(`<span class="sw final" style="background:${finalCss}"></span>Final tree, removes the planted trees within ${plan.radius} m`),
+    legendKey(`<span class="sw final" style="background:${finalCss}"></span>Final tree, removes the planted trees in its planting area`),
+    legendKey(`<span class="sw sq" style="background:${PLAN_AREA_COLOR};opacity:${PLAN_AREA_OPACITY}"></span>Planting area, ${plan.radius} m around final trees and cut at exclusion zones`),
     legendKey("<span class=\"sw\" style=\"background:var(--noise);opacity:.35\"></span>Removed planted tree, faded"),
   ];
 }

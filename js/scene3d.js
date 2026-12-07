@@ -32,7 +32,26 @@ const ASSUMED_BUILDING_HEIGHT = 10;
 const CONTOUR_LEVELS = Array.from({length: 9}, (_, i) => (i + 1) / 10);
 const INDEX_CONTOUR = 0.5;
 const CLICK_TOLERANCE = 4;
-const HELP_TEXT = "Click a tree, building or cluster shape for details. "
+const TEMP_CELL = 1;
+const TEMP_PAD = 10;
+const TEMP_BAR_W = 0.15;
+const TEMP_BAR_H = 1;
+const TEMP_MIN = 25;
+const TEMP_MAX = 33;
+const TEMP_RAMP = ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"];
+const TEMP_BAR_MODES = [
+  ["off", "Off"],
+  ["planting", "Planting areas"],
+  ["all", "Everywhere"],
+];
+const COIN_R = 0.4;
+const COIN_H = 0.08;
+const COIN_Y = 0.03;
+const COIN_RAMP = ["#8ce99a", "#51cf66", "#37b24d", "#2b8a3e", "#1e6b30", "#134a20"];
+const WALL_SHADE = 0.8;
+const WALL_MIN_T = 0.01;
+const PLAN_AREA_Y = 0.02;
+const HELP_TEXT = "Click a tree, building, cluster shape or temperature bar for details. "
   + "Drag to orbit, right drag or Shift and drag to pan, scroll to zoom, double-click a spot to orbit around it. "
   + "Drag a final tree to move it, and click a cluster row above to get a suggested spot for one.";
 
@@ -86,6 +105,8 @@ const MODE_NOTES = {
     `Surface height and color show tree density with a ${state.bandwidth} m bandwidth.`,
     "Both are scaled to the densest spot of all sessions together, so single sessions can be compared with each other.",
     `Contour lines mark every 10 % of that peak, the thicker one ${INDEX_CONTOUR * 100} %.`,
+    "Planted trees lie on the ground as coins, shaded green by session.",
+    "Where a planting area cuts into the landscape, a wall closes the cut.",
   ],
 };
 
@@ -96,6 +117,8 @@ const state = {
   params: defaultParams(),
   imagery: "osm",
   hulls: true,
+  tempBars: "planting",
+  coins: true,
   zones: true,
   colorBy: "cluster",
   session: -1,
@@ -118,6 +141,9 @@ function treeCss(site, t, label) {
   if (zones) return zoneTreeCss(site, t, zones.hits, singleSession());
   return state.colorBy === "session" ? sessionCss(site, t.session) : clusterColor(label);
 }
+
+const sessionGreen = (site, si) => rampCss(site.sessions.length > 1 ? si / (site.sessions.length - 1) : 0, 0, COIN_RAMP.length - 1, COIN_RAMP);
+const coinCss = (site, t) => (activeZones()?.hits.has(t) ? ZONE_COLOR : sessionGreen(site, t.session));
 
 const stage = $("view3d");
 const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -154,6 +180,7 @@ const zoneTextures = new Map();
 const lineMaterials = [];
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let planTexture = null;
 let groundRequest = 0;
 let downAt = null;
 let drag = null;
@@ -497,41 +524,142 @@ function drawZones({site}) {
   });
 }
 
+const temperatureCss = (temp) => rampCss((temp - TEMP_MIN) / (TEMP_MAX - TEMP_MIN), 0, TEMP_RAMP.length - 1, TEMP_RAMP);
+
+function mockTemperature(plan, x, y) {
+  const base = 31 + 1.2 * Math.sin(x / 9) * Math.cos(y / 7) + 0.6 * Math.sin((x + y) / 4);
+  const shade = plan.finals.reduce((most, f) => Math.max(most, 1 - Math.hypot(x - f.x, y - f.y) / plan.radius), 0);
+  return base - 4 * shade;
+}
+
+function cellCenters(min, max) {
+  const from = Math.floor((min - TEMP_PAD) / TEMP_CELL) * TEMP_CELL;
+  const count = Math.ceil((max + TEMP_PAD - from) / TEMP_CELL);
+  return Array.from({length: count}, (_, i) => from + (i + 0.5) * TEMP_CELL);
+}
+
+function drawTemperature({site, plan}) {
+  if (state.tempBars === "off") return;
+  const e = site.extent;
+  const r = plan.radius;
+  const box = Geometry.bbox([{x: e.minX, y: e.minY}, {x: e.maxX, y: e.maxY}, ...plan.finals.flatMap((f) => [{x: f.x - r, y: f.y - r}, {x: f.x + r, y: f.y + r}])]);
+  const ys = cellCenters(box.minY, box.maxY);
+  const cells = cellCenters(box.minX, box.maxX)
+    .flatMap((x) => ys.map((y) => ({x, y})))
+    .filter((c) => state.tempBars === "all" || plan.covers(c.x, c.y))
+    .map((c) => ({...c, temp: mockTemperature(plan, c.x, c.y)}));
+  if (!cells.length) return;
+  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(TEMP_BAR_W, TEMP_BAR_H, TEMP_BAR_W), new THREE.MeshLambertMaterial(), cells.length);
+  const matrix = new THREE.Matrix4();
+  const color = new THREE.Color();
+  cells.forEach((c, i) => {
+    bars.setMatrixAt(i, matrix.makeTranslation(v3(c.x, c.y, TEMP_BAR_H / 2)));
+    bars.setColorAt(i, color.set(temperatureCss(c.temp)));
+  });
+  bars.computeBoundingSphere();
+  bars.userData.infos = cells.map((c) => {
+    const [lat, lon] = site.latLng(c);
+    return {
+      name: "Temperature bar",
+      html: infoTable([
+        ["Temperature", `${c.temp.toFixed(1)} °C, mock data`],
+        ["Cell", `${TEMP_CELL} × ${TEMP_CELL} m`],
+        ["Coordinates", `${lat.toFixed(6)}, ${lon.toFixed(6)}`],
+      ]),
+    };
+  });
+  dynamicGroup.add(bars);
+}
+
 function surfaceHeight({site, pts, plan}) {
   const peak = densityPeak(site, state.bandwidth);
   return (x, y) => (plan.covers(x, y) ? 0 : Math.min(1, kdeAt(pts, x, y, state.bandwidth) / peak) * state.densityHeight);
 }
 
-function densitySurface(grid, heightOf, covers) {
-  const n = grid.rows * grid.cols;
-  const positions = new Float32Array(n * 3);
-  const colors = new Float32Array(n * 4);
-  const kept = new Uint8Array(n);
+function densityVertices(heightOf, shade) {
+  const positions = [];
+  const colors = [];
   const color = new THREE.Color();
+  const add = (x, y, h, t) => {
+    positions.push(x, h + 0.02, -y);
+    color.setRGB(...densityRgb(t).map((v) => (v / 255) * shade), THREE.SRGBColorSpace);
+    colors.push(color.r, color.g, color.b, Math.min(1, t / 0.06));
+    return positions.length / 3 - 1;
+  };
+  const geometry = (indices) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colors), 4));
+    if (indices) g.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
+    g.computeVertexNormals();
+    return g;
+  };
+  return {add: (x, y, t) => add(x, y, heightOf(t), t), addAt: add, geometry};
+}
+
+const densityMaterial = () => new THREE.MeshLambertMaterial({vertexColors: true, transparent: true, opacity: DENSITY_OPACITY, side: THREE.DoubleSide});
+
+function cutWalls(cuts, heightOf) {
+  const wall = densityVertices(heightOf, WALL_SHADE);
+  cuts.filter(([p, q]) => Math.max(p.t, q.t) >= WALL_MIN_T).forEach(([p, q]) => {
+    wall.add(p.x, p.y, p.t);
+    wall.add(q.x, q.y, q.t);
+    wall.addAt(q.x, q.y, 0, q.t);
+    wall.add(p.x, p.y, p.t);
+    wall.addAt(q.x, q.y, 0, q.t);
+    wall.addAt(p.x, p.y, 0, p.t);
+  });
+  return new THREE.Mesh(wall.geometry(null), densityMaterial());
+}
+
+function densitySurface(grid, heightOf, coverAt) {
+  const surface = densityVertices(heightOf, 1);
+  const n = grid.rows * grid.cols;
+  const field = new Float32Array(n);
+  const points = [];
   for (let k = 0; k < n; k++) {
     const cell = Geometry.gridCell(grid, k);
-    const t = grid.v[k];
-    kept[k] = covers(cell.x, cell.y) ? 0 : 1;
-    positions.set([cell.x, heightOf(t) + 0.02, -cell.y], k * 3);
-    color.setRGB(...densityRgb(t).map((v) => v / 255), THREE.SRGBColorSpace);
-    colors.set([color.r, color.g, color.b, Math.min(1, t / 0.06)], k * 4);
+    field[k] = coverAt(cell.x, cell.y);
+    points.push({...cell, t: grid.v[k], index: surface.add(cell.x, cell.y, grid.v[k])});
   }
+  const crossings = new Map();
+  const crossing = (a, b) => {
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    if (!crossings.has(key)) {
+      const s = field[a] / (field[a] - field[b]);
+      const p = points[a];
+      const q = points[b];
+      const x = p.x + (q.x - p.x) * s;
+      const y = p.y + (q.y - p.y) * s;
+      const t = p.t + (q.t - p.t) * s;
+      crossings.set(key, {x, y, t, index: surface.add(x, y, t)});
+    }
+    return crossings.get(key);
+  };
   const indices = [];
+  const cuts = [];
+  const clip = (triangle) => {
+    const kept = triangle.map((k) => field[k] <= 0);
+    const count = kept.filter(Boolean).length;
+    if (count === 3) indices.push(...triangle);
+    if (count === 0 || count === 3) return;
+    const odd = kept.indexOf(count === 1);
+    const [a, b, c] = [0, 1, 2].map((i) => triangle[(odd + i) % 3]);
+    const p = crossing(a, b);
+    const q = crossing(a, c);
+    if (count === 1) indices.push(a, p.index, q.index);
+    else indices.push(p.index, b, c, p.index, c, q.index);
+    cuts.push([p, q]);
+  };
   for (let r = 0; r < grid.rows - 1; r++) {
     for (let c = 0; c < grid.cols - 1; c++) {
       const a = r * grid.cols + c;
       const below = a + grid.cols;
-      [[a, below, a + 1], [a + 1, below, below + 1]].forEach((triangle) => {
-        if (triangle.every((k) => kept[k])) indices.push(...triangle);
-      });
+      clip([a, below, a + 1]);
+      clip([a + 1, below, below + 1]);
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
-  geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
-  geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({vertexColors: true, transparent: true, opacity: DENSITY_OPACITY, side: THREE.DoubleSide}));
+  return [new THREE.Mesh(surface.geometry(indices), densityMaterial()), cutWalls(cuts, heightOf)];
 }
 
 const RENDERERS = {
@@ -565,41 +693,52 @@ const RENDERERS = {
     const heightOf = (t) => t * state.densityHeight;
     const surfaceAt = surfaceHeight(ctx);
     const grid = relativeDensityGrid(pts, site, state.bandwidth);
-    dynamicGroup.add(densitySurface(grid, heightOf, plan.covers));
+    dynamicGroup.add(...densitySurface(grid, heightOf, plan.coverAt));
     CONTOUR_LEVELS.forEach((level) => {
       const index = level === INDEX_CONTOUR;
-      const lines = Geometry.chainSegments(Geometry.contourSegments(grid, level)).flatMap((line) => uncoveredRuns(line, plan.covers));
-      lines.forEach((line) => {
-        addLine(line.map((p) => v3(p.x, p.y, heightOf(level) + 0.06)), INK_COLOR, index ? 2.5 : 1.2, index ? 0.85 : 0.45);
-        if (!index || line.length < 8) return;
-        const top = line.reduce((a, p) => (p.y > a.y ? p : a), line[0]);
-        addLabel(v3(top.x, top.y, heightOf(level) + 0.2), `${INDEX_CONTOUR * 100} %`);
+      Geometry.chainSegments(Geometry.contourSegments(grid, level))
+        .flatMap((line) => uncoveredRuns(line, plan.covers))
+        .forEach((line) => addLine(line.map((p) => v3(p.x, p.y, heightOf(level) + 0.06)), INK_COLOR, index ? 2.5 : 1.2, index ? 0.85 : 0.45));
+    });
+    if (state.coins) {
+      const material = lambertCache();
+      const coinGeometry = new THREE.CylinderGeometry(COIN_R, COIN_R, COIN_H, 24);
+      pts.forEach((t, i) => {
+        const coin = new THREE.Mesh(coinGeometry, material(coinCss(site, t), plan.removed.has(t) ? 0.3 : 1));
+        coin.position.copy(v3(t.x, t.y, COIN_Y + COIN_H / 2));
+        coin.userData.info = treeInfo(ctx, t, i);
+        dynamicGroup.add(coin);
       });
-    });
-    const material = lambertCache();
-    const dotGeometry = new THREE.SphereGeometry(0.4, 16, 12);
-    pts.forEach((t, i) => {
-      const dot = new THREE.Mesh(dotGeometry, material(treeCss(site, t, res.labels[i]), plan.removed.has(t) ? 0.3 : 1));
-      dot.position.copy(v3(t.x, t.y, surfaceAt(t.x, t.y) + 0.4));
-      dot.userData.info = treeInfo(ctx, t, i);
-      dynamicGroup.add(dot);
-    });
+    }
     if (!state.hulls) return;
     res.clusters.forEach((c) => {
       const {hull, cx, cy} = clusterGeometry(ctx, c);
-      addLine(densify(hull, DENSITY_CELL).map((p) => v3(p.x, p.y, surfaceAt(p.x, p.y) + 0.12)), clusterColor(c.id), 2);
+      uncoveredRuns(densify(hull, DENSITY_CELL), plan.covers)
+        .forEach((run) => addLine(run.map((p) => v3(p.x, p.y, surfaceAt(p.x, p.y) + 0.12)), clusterColor(c.id), 2));
       addLabel(v3(cx, cy, surfaceAt(cx, cy) + 1), c.name);
     });
   },
 };
 
+function drawPlanArea({plan}) {
+  if (planTexture) planTexture.dispose();
+  const area = planAreaImage(plan);
+  planTexture = area && canvasTexture(area.canvas);
+  if (!area) return;
+  const {x0, y0, cols, rows, res} = area;
+  const material = new THREE.MeshBasicMaterial({map: planTexture, transparent: true, opacity: PLAN_AREA_OPACITY, depthWrite: false});
+  const fill = new THREE.Mesh(lyingDown(new THREE.PlaneGeometry(cols * res, rows * res)), material);
+  fill.position.set(x0 + (cols * res) / 2, PLAN_AREA_Y, -(y0 - (rows * res) / 2));
+  fill.renderOrder = -1;
+  dynamicGroup.add(fill);
+}
+
 function drawPlan(ctx) {
   const {plan} = ctx;
+  drawPlanArea(ctx);
   plan.finals.forEach((f) => {
     const userData = {finalIndex: f.index, info: finalTreeInfo(ctx, f)};
     addTree(f, FINAL_COLOR, 1, userData);
-    const ring = closed(Geometry.circleRing(f.x, f.y, plan.radius, 64)).map((p) => v3(p.x, p.y, 0.12));
-    addLine(ring, FINAL_COLOR, 2, 0.9).userData.finalIndex = f.index;
     addLabel(v3(f.x, f.y, TRUNK_H + CROWN_H + 0.5), f.name).userData.finalIndex = f.index;
   });
   const spot = state.suggestion;
@@ -610,9 +749,16 @@ function drawPlan(ctx) {
 
 function legendKeys({site, plan}, zones) {
   const keys = [];
-  if (state.mode === "density") keys.push(densityRampKey("High tree density"));
-  if (zones) keys.push(...zoneLegendKeys(site, singleSession(), zones.radius));
-  else if (state.colorBy === "session") keys.push(sessionRampKey(site, "trees by session"));
+  const scene = state.mode === "scene";
+  const coins = !scene && state.coins;
+  if (!scene) keys.push(densityRampKey("High tree density"));
+  if (state.tempBars !== "off") {
+    const colors = Array.from({length: 8}, (_, i) => temperatureCss(TEMP_MIN + (i / 7) * (TEMP_MAX - TEMP_MIN)));
+    keys.push(rampKey(`${TEMP_MIN} °C`, colors, `${TEMP_MAX} °C, mock temperature`));
+  }
+  if (zones) keys.push(...zoneLegendKeys(site, singleSession(), zones.radius).slice(0, scene ? 3 : coins ? 2 : 1));
+  if (coins) keys.push(rampKey("S1", site.sessions.map((s, i) => sessionGreen(site, i)), `S${site.sessions.length}, planted trees by session`));
+  else if (scene && !zones && state.colorBy === "session") keys.push(sessionRampKey(site, "trees by session"));
   if (zoneSources(site)?.trees.length) keys.push(legendKey(`${swatch(OSM_TREE_CROWN_COLOR)}Tree mapped in OpenStreetMap`));
   keys.push(...planLegendKeys(plan, FINAL_COLOR));
   return keys;
@@ -631,6 +777,7 @@ function renderSide(ctx) {
     `<div>${clusterCountsHtml(res)} · ${pts.length} of ${site.trees.length} trees, ${scope}</div>`,
     zones ? `<div><b>${inside}</b> of ${pts.length} shown trees are inside an exclusion zone.</div>` : "",
     removed ? `<div><b>${removed}</b> of ${pts.length} shown trees are removed by final trees.</div>` : "",
+    state.tempBars === "planting" && !plan.finals.length ? "<div>Temperature bars show only inside planting areas, place a final tree to see them.</div>" : "",
     `<div class="note">${MODE_NOTES[state.mode]().join(" ")}</div>`,
     keys.length ? `<div class="legend">${keys.join("")}</div>` : "",
     clusterTable(site, pts, res, clusterColor),
@@ -644,7 +791,7 @@ function currentCtx() {
   const pts = single ? site.trees.filter((t) => t.session === state.session) : site.trees;
   const ptsKey = single ? `s${state.session}` : "all";
   const res = clusterMethod({algo: state.algo, site, pts, ptsKey, params: state.params[state.algo]});
-  return {site, pts, res, plan: sitePlan(site)};
+  return {site, pts, res, plan: sitePlan(site, state.zoneRadius)};
 }
 
 function render() {
@@ -653,12 +800,16 @@ function render() {
   lineMaterials.length = 0;
   drawGroundExtras(ctx);
   drawZones(ctx);
+  drawTemperature(ctx);
   RENDERERS[state.mode](ctx);
   drawPlan(ctx);
   renderSide(ctx);
   const colorBy = $("color-by-group");
-  colorBy.disabled = state.zones;
-  colorBy.title = state.zones ? "Trees are colored by exclusion zone while the zones are shown" : "";
+  const density = state.mode === "density";
+  colorBy.disabled = state.zones || density;
+  colorBy.title = density
+    ? "Planted trees are shaded green by session in the density landscape"
+    : state.zones ? "Trees are colored by exclusion zone while the zones are shown" : "";
 }
 
 function renderControls() {
@@ -666,6 +817,8 @@ function renderControls() {
   const modeParams = $("mode-params");
   modeParams.innerHTML = "";
   modeParams.disabled = state.mode !== "density";
+  $("coins").disabled = state.mode !== "density";
+  $("coins").closest("label").title = state.mode === "density" ? "" : "Used in the density landscape view";
   DENSITY_PARAMS.forEach((p) => paramControl(modeParams, p, () => state[p.key], (v) => {
     state[p.key] = v;
     render();
@@ -702,7 +855,7 @@ function resetView() {
 }
 
 const updatePlanStatus = () => {
-  $("plan-status").textContent = planSummaryText(currentSite());
+  $("plan-status").textContent = planSummaryText(currentSite(), state.zoneRadius);
 };
 
 function setPlacing(on) {
@@ -745,6 +898,7 @@ function onZoneSourcesLoaded() {
   osmStatus(site);
   drawOsm(site);
   render();
+  updatePlanStatus();
 }
 
 function pointerAt(event) {
@@ -788,7 +942,7 @@ function endDrag() {
   drag = null;
   controls.enabled = true;
   const site = currentSite();
-  const f = sitePlan(site).finals[index];
+  const f = sitePlan(site, state.zoneRadius).finals[index];
   if (to && f) placeFinalTree(site, {x: f.x + to.x - from.x, y: f.y + to.y - from.y}, state.zoneRadius, index);
 }
 
@@ -845,6 +999,7 @@ paramControl($("zone-params"), ZONE_R_PARAM, () => state.zoneRadius, (v) => {
   state.zoneRadius = v;
   osmStatus(currentSite());
   render();
+  updatePlanStatus();
 });
 methodSelect($("algo"), state.algo, (v) => {
   state.algo = v;
@@ -863,6 +1018,14 @@ $("imagery").addEventListener("change", (e) => {
 });
 onCheck("hulls", (on) => {
   state.hulls = on;
+  render();
+});
+segmented($("temp-bars"), TEMP_BAR_MODES, () => state.tempBars, (v) => {
+  state.tempBars = v;
+  render();
+});
+onCheck("coins", (on) => {
+  state.coins = on;
   render();
 });
 onCheck("zones", (on) => {

@@ -1,5 +1,6 @@
 const SEQ_RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
-const SESSION_RAMP = ["#a5d8ff", "#74c0fc", "#4dabf7", "#339af0", "#4c6ef5", "#5c5fd6", "#6741d9", "#5f3dc4", "#4b2a9e"];
+const DENSITY_RAMP = ["#f1f1ef", "#dededb", "#c8c8c4", "#b0b0ab", "#979792", "#7e7e79", "#666661", "#4f4f4b", "#3a3a37", "#262624"];
+const SESSION_RAMP =["#a5d8ff", "#74c0fc", "#4dabf7", "#339af0", "#4c6ef5", "#5c5fd6", "#6741d9", "#5f3dc4", "#4b2a9e"];
 const CARTO_KEY_STORAGE = "apv.cartoKey";
 const SECTIONS_STORAGE = "apv.sections";
 const NOTICE_MS = 6000;
@@ -51,8 +52,8 @@ const rampRgb = (t, from = 0, to = SEQ_RAMP.length - 1, ramp = SEQ_RAMP) => {
 };
 const rampCss = (t, from, to, ramp) => `rgb(${rampRgb(t, from, to, ramp).join(",")})`;
 
-const densityRgb = (t) => rampRgb(t, 2, 12);
-const densityCss = (t) => rampCss(t, 2, 12);
+const densityRgb = (t) => rampRgb(t, 1, DENSITY_RAMP.length - 1, DENSITY_RAMP);
+const densityCss = (t) => rampCss(t, 1, DENSITY_RAMP.length - 1, DENSITY_RAMP);
 const sessionCss = (site, si) => rampCss(site.sessions.length > 1 ? si / (site.sessions.length - 1) : 0, 0, SESSION_RAMP.length - 1, SESSION_RAMP);
 const clusterCss = (label, palette) => (label < 0 ? palette.noise : label < 8 ? palette.series[label] : palette.other);
 

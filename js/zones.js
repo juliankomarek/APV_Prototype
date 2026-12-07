@@ -184,6 +184,21 @@ function exclusionZones(site, sources, radius) {
   };
 }
 
+function zoneMarginAt(zones, x, y) {
+  const {x0, y0, cols, rows, res, v} = zones.grid;
+  const fx = (x - x0) / res - 0.5;
+  const fy = (y0 - y) / res - 0.5;
+  const c = Math.floor(fx);
+  const r = Math.floor(fy);
+  if (c < 0 || r < 0 || c >= cols - 1 || r >= rows - 1) return Infinity;
+  const sx = fx - c;
+  const sy = fy - r;
+  const at = (rr, cc) => v[rr * cols + cc];
+  const top = at(r, c) * (1 - sx) + at(r, c + 1) * sx;
+  const bottom = at(r + 1, c) * (1 - sx) + at(r + 1, c + 1) * sx;
+  return -(top * (1 - sy) + bottom * sy) - zones.radius;
+}
+
 function zoneCheck(site, p, radius) {
   const zones = zonesFor(site, radius);
   return zones ? {checked: true, hit: zoneHit(zones.features, p, radius)} : {checked: false, hit: null};

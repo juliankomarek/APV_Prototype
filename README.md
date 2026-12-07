@@ -34,13 +34,21 @@ The arrow keys step through the sessions and Esc stops placing final trees.
 `index.html` shows the trees on a Leaflet map, in one or more panels next to each other.
 The view can show all sessions combined, one session at a time, or every session side by side.
 Trees can be drawn as points with cluster hulls, as canopy circles with the 3.25 m radius from the GeoJSON files, as a density heatmap, or colored by how many other sessions placed a tree close by.
+The density heatmap is drawn in shades of grey with the cluster outlines, without the single trees.
 Each panel runs one clustering method, and the method buttons in the sidebar turn the panels on and off.
 
 ## The 3D view
 
 `3d.html` shows one site at a time, either as a density landscape whose hills rise where many trees were placed, or as a scene with trees and the surrounding buildings.
 The session select shows all sessions together or one session, and the arrows step through them.
-Trees are colored by cluster or by session, and a click on a tree, building or cluster shape shows its details in a panel that the × button or Esc closes.
+Trees are colored by cluster or by session, and a click on a tree, building, cluster shape or temperature bar shows its details in a panel that the × button or Esc closes.
+The density landscape is drawn in shades of grey, so that its colors cannot be mistaken for temperatures.
+In the density landscape, the planted trees lie on the ground below the hills as coins, shaded green by session, and a checkbox hides them.
+
+The temperature bars stand for temperature data that is not available yet, so their values are mock data.
+Each bar is 15 × 15 cm wide and 1 m high and stands in the middle of a 1 × 1 m grid cell, colored from blue for 25 °C to red for 33 °C.
+The mock temperature varies smoothly across the site and drops by up to 4 °C towards the trunk of a final tree.
+A switch shows the bars inside the planting areas only, which is the default, everywhere, or not at all.
 Buildings get their height from OpenStreetMap where it is mapped, from the number of levels where that is mapped, and are assumed to be 10 m tall otherwise.
 
 ## Clustering methods
@@ -112,10 +120,14 @@ A final tree cannot be placed inside an exclusion zone, the click or the drag is
 This check uses the zone radius of the page and also applies while the zones are hidden.
 When the exclusion zones could not be loaded, final trees can still be placed, with a note that the zones were not checked.
 
-Every final tree has an area of effect, a circle with the radius set by the slider next to the button, 5 m to start with.
-The planted trees inside an area of effect count as removed, they are drawn faded and their tooltip names the final tree that removed them.
-A planted tree inside several areas counts once, for the nearest final tree, and final trees never remove each other.
-The clusters and the density are not recalculated, the density heatmap and the 3D density landscape only get the areas of effect cut out.
+Every final tree has a planting area, a circle with the radius set by the "Area of effect" slider next to the button, 5 m to start with.
+The planting area is drawn as a filled surface, overlapping planting areas merge into one surface of the same color, and separate ones stay separate.
+A planting area is cut where it reaches into an exclusion zone, since only the trunk of a final tree has to stay outside the zones.
+This cut uses the zone radius of the page and also applies while the zones are hidden.
+The planted trees inside a planting area count as removed, they are drawn faded and their tooltip names the final tree that removed them.
+A planted tree inside several areas counts once, for the nearest final tree, a planted tree inside an exclusion zone is never removed, and final trees never remove each other.
+The clusters and the density are not recalculated, the density heatmap and the 3D density landscape only get the planting areas cut out.
+In the 3D density landscape, a wall closes each cut, and the cluster outlines end at the wall.
 
 Final trees belong to the site, not to a clustering method or a session.
 They are kept in the browser's local storage, together with the radius, and both pages show the same final trees, also while both are open.
